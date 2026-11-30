@@ -36,7 +36,7 @@ Siguiendo las directivas de la cátedra para el TP6, la aplicación evoluciona d
 
 ## Requisitos Previos
 
-* [Go](https://go.dev/) (1.21 o superior)
+* [Go](https://go.dev/) (1.27 o superior)
 * [Docker](https://www.docker.com/) y Docker Compose
 * Intérprete `bash`
 
@@ -58,7 +58,7 @@ El script `run-app.sh` automatiza todas las fases requeridas:
    * Generación de código SQL tipado con `sqlc generate`.
    * Compilación de plantillas HTML tipadas con `templ generate`.
    * Compilación del binario de Go.
-   * Inicialización del contenedor de PostgreSQL con Docker Compose y espera activa de conexión.
+   * Inicialización del contenedor de PostgreSQL con Docker Compose y espera a que el healthcheck marque a PostgreSQL como saludable (docker compose up -d --wait).
 2. **Ejecución de la aplicación:**
    * Inicio del servidor web en `http://localhost:8080`.
    * Precarga automática de registros iniciales (*Seed Data*) para visualización inmediata del catálogo (*Hollow Knight*, *Celeste*, *Dead Cells*).

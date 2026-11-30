@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"errors"
+	"log"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -70,6 +72,8 @@ func (c *JuegosController) DetalleHandler(w http.ResponseWriter, r *http.Request
 
 // DeleteHandler: Soporta tanto DELETE /juegos/{id} (HTMX) como POST /juegos/delete (fallback tradicional)
 func (c *JuegosController) DeleteHandler(w http.ResponseWriter, r *http.Request) {
+	isHTMX := r.Header.Get("HX-Request") == "true"
+
 	var idStr string
 	if r.Method == http.MethodDelete {
 		idStr = r.PathValue("id")
@@ -83,11 +87,22 @@ func (c *JuegosController) DeleteHandler(w http.ResponseWriter, r *http.Request)
 
 	parsedID, err := strconv.ParseInt(idStr, 10, 32)
 	if err == nil && parsedID > 0 {
-		_ = c.service.DeleteJuego(r.Context(), int32(parsedID))
+		// Borrar es idempotente (clase 07): si el juego ya no existe, el estado final es el esperado.
+		// Cualquier otro error es de infraestructura: se registra y NO se muestra como éxito.
+		if err := c.service.DeleteJuego(r.Context(), int32(parsedID)); err != nil && !errors.Is(err, logic.ErrNotFound) {
+			log.Printf("error al borrar juego %d: %v", parsedID, err)
+			if isHTMX {
+				w.Header().Set("HX-Reswap", "none") // la fila NO debe desaparecer
+				http.Error(w, "No se pudo borrar el juego", http.StatusInternalServerError)
+				return
+			}
+			http.Redirect(w, r, "/?error="+url.QueryEscape("No se pudo borrar el juego"), http.StatusSeeOther)
+			return
+		}
 	}
 
 	// Si es petición HTMX, responde 200 OK con cuerpo vacío para que HTMX remueva la fila
-	if r.Header.Get("HX-Request") == "true" {
+	if isHTMX {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
@@ -98,7 +113,8 @@ func (c *JuegosController) DeleteHandler(w http.ResponseWriter, r *http.Request)
 func (c *JuegosController) renderCatalogo(w http.ResponseWriter, r *http.Request, errorMsg string) {
 	juegos, err := c.service.ListJuegosConMetricas(r.Context())
 	if err != nil {
-		http.Error(w, "Error al recuperar juegos: "+err.Error(), http.StatusInternalServerError)
+		log.Printf("error al listar juegos: %v", err)
+		http.Error(w, "Error al recuperar juegos", http.StatusInternalServerError)
 		return
 	}
 
@@ -110,12 +126,7 @@ func (c *JuegosController) createJuego(w http.ResponseWriter, r *http.Request) {
 	isHTMX := r.Header.Get("HX-Request") == "true"
 
 	if err := r.ParseForm(); err != nil {
-		if isHTMX {
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			_ = views.JuegoFormOOB("Formulario inválido").Render(r.Context(), w)
-			return
-		}
-		http.Redirect(w, r, "/?error="+url.QueryEscape("Formulario inválido"), http.StatusSeeOther)
+		c.createError(w, r, isHTMX, http.StatusBadRequest, "Formulario inválido")
 		return
 	}
 
@@ -127,42 +138,62 @@ func (c *JuegosController) createJuego(w http.ResponseWriter, r *http.Request) {
 	if logrosStr != "" {
 		val, err := strconv.ParseInt(logrosStr, 10, 32)
 		if err != nil {
-			if isHTMX {
-				w.Header().Set("Content-Type", "text/html; charset=utf-8")
-				_ = views.JuegoFormOOB("Los logros deben ser un número válido").Render(r.Context(), w)
-				return
-			}
-			http.Redirect(w, r, "/?error="+url.QueryEscape("Los logros deben ser un número válido"), http.StatusSeeOther)
+			c.createError(w, r, isHTMX, http.StatusBadRequest, "Los logros deben ser un número válido")
 			return
 		}
 		logros = int32(val)
 	}
 
-	input := logic.JuegoInput{
+	_, err := c.service.CreateJuego(r.Context(), logic.JuegoInput{
 		Titulo:        titulo,
 		Genero:        genero,
 		LogrosTotales: logros,
-	}
-
-	_, err := c.service.CreateJuego(r.Context(), input)
+	})
 	if err != nil {
-		if isHTMX {
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			_ = views.JuegoFormOOB(err.Error()).Render(r.Context(), w)
-			return
-		}
-		http.Redirect(w, r, "/?error="+url.QueryEscape(err.Error()), http.StatusSeeOther)
+		status, msg := httpError(err)
+		c.createError(w, r, isHTMX, status, msg)
 		return
 	}
 
-	// Éxito: Si es HTMX, devolvemos la tabla actualizada + formulario reseteado (Doble Swap OOB)
+	// Éxito: tabla actualizada + formulario reseteado (doble swap OOB)
 	if isHTMX {
-		juegos, _ := c.service.ListJuegosConMetricas(r.Context())
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_ = views.JuegosTable(juegos).Render(r.Context(), w)
-		_ = views.JuegoFormOOB("").Render(r.Context(), w)
+		c.renderFragmentos(w, r, http.StatusOK, "")
 		return
 	}
 
 	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// createError responde a un alta fallida:
+//   - HTMX: mismos fragmentos que en el éxito (tabla actual + formulario OOB con el mensaje),
+//     para que el hx-target nunca desaparezca del DOM.
+//   - Sin HTMX: patrón Post/Redirect/Get con el error en la query string.
+func (c *JuegosController) createError(w http.ResponseWriter, r *http.Request, isHTMX bool, status int, msg string) {
+	if !isHTMX {
+		http.Redirect(w, r, "/?error="+url.QueryEscape(msg), http.StatusSeeOther)
+		return
+	}
+	c.renderFragmentos(w, r, status, msg)
+}
+
+// renderFragmentos escribe SIEMPRE los dos fragmentos: la tabla (objetivo principal del
+// hx-target) y el formulario como OOB (vacío si no hay error; con el mensaje si lo hay).
+func (c *JuegosController) renderFragmentos(w http.ResponseWriter, r *http.Request, status int, errorMsg string) {
+	juegos, err := c.service.ListJuegosConMetricas(r.Context())
+	if err != nil {
+		log.Printf("error al listar juegos: %v", err)
+		w.Header().Set("HX-Reswap", "none") // no tocar la tabla que ya está en pantalla
+		http.Error(w, "Error al recuperar juegos", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	if err := views.JuegosTable(juegos).Render(r.Context(), w); err != nil {
+		log.Printf("error al renderizar la tabla de juegos: %v", err)
+		return
+	}
+	if err := views.JuegoFormOOB(errorMsg).Render(r.Context(), w); err != nil {
+		log.Printf("error al renderizar el formulario de juegos: %v", err)
+	}
 }

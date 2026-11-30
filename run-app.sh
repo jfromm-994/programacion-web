@@ -44,18 +44,13 @@ echo ""
 echo "====================================================="
 echo "=== 4. Tareas previas: Levantando base de datos   ==="
 echo "====================================================="
-docker compose up -d
-
-echo "--> Esperando a que PostgreSQL esté listo para aceptar conexiones..."
-until docker exec gamevault-db psql -U postgres -d gamevault -c '\q' > /dev/null 2>&1; do
-    echo "   Esperando conexión a PostgreSQL..."
-    sleep 1
-done
+echo "--> Levantando PostgreSQL y esperando a que el healthcheck lo marque como saludable..."
+docker compose up -d --wait
 echo "PostgreSQL está listo."
 
 echo ""
 echo "====================================================="
-echo "=== 5. Ejecutando GameVault (SSR con Templ)       ==="
+echo "=== 5. Ejecutando GameVault (SSR con Templ + HTMX) ==="
 echo "====================================================="
 echo "Servidor disponible en: http://localhost:8080"
 echo "Presione [Ctrl + C] para detener el servidor y limpiar el entorno."

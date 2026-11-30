@@ -11,6 +11,15 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./db/schema/schema.sql:/docker-entrypoint-initdb.d/schema.sql
+    # Health check (clase 03). Se usa -h 127.0.0.1 (TCP) a propósito: durante la
+    # inicialización la imagen levanta un servidor temporal que solo escucha por
+    # socket Unix y todavía no aplicó schema.sql.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d gamevault"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
 
 volumes:
   postgres_data:

@@ -11,13 +11,8 @@ echo "=== 2. Generando código Go con sqlc y templ ==="
 go run github.com/sqlc-dev/sqlc/cmd/sqlc@latest generate
 go run github.com/a-h/templ/cmd/templ@latest generate
 
-echo "=== 3. Levantando contenedor de PostgreSQL ==="
-docker compose up -d
+echo "=== 3. Levantando PostgreSQL y esperando al healthcheck ==="
+docker compose up -d --wait
 
-echo "=== 4. Esperando a que PostgreSQL esté listo ==="
-until docker exec gamevault-db psql -U postgres -d gamevault -c '\q' > /dev/null 2>&1; do
-  sleep 1
-done
-
-echo "=== 5. Ejecutando tests del paquete testing ==="
+echo "=== 4. Ejecutando tests del paquete testing ==="
 go test -v ./...

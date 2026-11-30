@@ -58,71 +58,79 @@ templ JuegosTable(juegos []db.ListJuegosConMetricasRow) {
     </div>
 }
 
-// JuegoForm renderiza el formulario para crear un nuevo juego
+// juegoFormContent es el contenido del formulario (mensaje de error opcional + form).
+// NO lleva id: lo aporta el contenedor que lo envuelve (JuegoForm o JuegoFormOOB),
+// así nunca hay dos elementos con el mismo id en el DOM.
+templ juegoFormContent(errorMsg string) {
+    if errorMsg != "" {
+        <article style="background-color: #ffebee; border-color: #c62828; color: #c62828;">
+            <strong>Error:</strong> { errorMsg }
+        </article>
+    }
+    <article>
+        <header>
+            <h2>Agregar Nuevo Juego</h2>
+        </header>
+        <form 
+            id="juego-form"
+            action="/juegos" 
+            method="POST"
+            hx-post="/juegos"
+            hx-target="#juegos-table-container"
+            hx-swap="outerHTML">
+            <div class="grid">
+                <label for="titulo">
+                    Título del Juego
+                    <input
+                        type="text"
+                        id="titulo"
+                        name="titulo"
+                        placeholder="Ej: Hollow Knight"
+                        required
+                    />
+                </label>
+
+                <label for="genero">
+                    Género Principal
+                    <input
+                        type="text"
+                        id="genero"
+                        name="genero"
+                        placeholder="Ej: Metroidvania"
+                        required
+                    />
+                </label>
+
+                <label for="logros_totales">
+                    Logros Totales
+                    <input
+                        type="number"
+                        id="logros_totales"
+                        name="logros_totales"
+                        placeholder="0"
+                        min="0"
+                        value="0"
+                        required
+                    />
+                </label>
+            </div>
+            <button type="submit">Guardar Juego</button>
+        </form>
+    </article>
+}
+
+// JuegoForm renderiza el formulario para crear un nuevo juego (carga inicial de la página)
 templ JuegoForm(errorMsg string) {
     <div id="juego-form-container">
-        if errorMsg != "" {
-            <article style="background-color: #ffebee; border-color: #c62828; color: #c62828;">
-                <strong>Error:</strong> { errorMsg }
-            </article>
-        }
-        <article>
-            <header>
-                <h2>Agregar Nuevo Juego</h2>
-            </header>
-            <form 
-                id="juego-form"
-                action="/juegos" 
-                method="POST"
-                hx-post="/juegos"
-                hx-target="#juegos-table-container"
-                hx-swap="outerHTML">
-                <div class="grid">
-                    <label for="titulo">
-                        Título del Juego
-                        <input
-                            type="text"
-                            id="titulo"
-                            name="titulo"
-                            placeholder="Ej: Hollow Knight"
-                            required
-                        />
-                    </label>
-
-                    <label for="genero">
-                        Género Principal
-                        <input
-                            type="text"
-                            id="genero"
-                            name="genero"
-                            placeholder="Ej: Metroidvania"
-                            required
-                        />
-                    </label>
-
-                    <label for="logros_totales">
-                        Logros Totales
-                        <input
-                            type="number"
-                            id="logros_totales"
-                            name="logros_totales"
-                            placeholder="0"
-                            min="0"
-                            value="0"
-                            required
-                        />
-                    </label>
-                </div>
-                <button type="submit">Guardar Juego</button>
-            </form>
-        </article>
+        @juegoFormContent(errorMsg)
     </div>
 }
 
-// JuegoFormOOB envuelve el formulario con hx-swap-oob="true" para el doble swap
+// JuegoFormOOB es el MISMO contenedor (mismo id) marcado con hx-swap-oob="true":
+// HTMX lo busca por id en la página y lo reemplaza (doble swap).
 templ JuegoFormOOB(errorMsg string) {
     <div id="juego-form-container" hx-swap-oob="true">
-        @JuegoForm(errorMsg)
+        @juegoFormContent(errorMsg)
     </div>
 }
 

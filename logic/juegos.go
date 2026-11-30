@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 
@@ -21,8 +22,28 @@ var (
 	ErrLogrosObtNegativos  = errors.New("los logros obtenidos no pueden ser negativos")
 	ErrJuegoIDInvalido     = errors.New("el ID del juego asociado debe ser válido")
 	ErrLogrosExcedidos     = errors.New("los logros obtenidos no pueden superar los logros totales del juego")
+	ErrTituloDuplicado     = errors.New("ya existe un juego registrado con ese título")
 	ErrPlataformaDuplicada = errors.New("ya tienes registrada una copia para esa plataforma")
 )
+
+// IsValidationError indica si err es una violación de las reglas de validación del dominio.
+// Permite que la capa de presentación decida el código HTTP (400) sin conocer cada error.
+func IsValidationError(err error) bool {
+	return errors.Is(err, ErrTituloVacio) ||
+		errors.Is(err, ErrGeneroVacio) ||
+		errors.Is(err, ErrLogrosNegativos) ||
+		errors.Is(err, ErrPlataformaVacia) ||
+		errors.Is(err, ErrLogrosObtNegativos) ||
+		errors.Is(err, ErrJuegoIDInvalido) ||
+		errors.Is(err, ErrLogrosExcedidos)
+}
+
+// isUniqueViolation detecta una violación de restricción UNIQUE de PostgreSQL (SQLSTATE 23505).
+// Traduce un error de la base de datos en un error de dominio (clase 04) sin comparar textos.
+func isUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+}
 
 // cleanText normaliza cadenas de texto en toda la capa lógica (recorta espacios y aplica formato título)
 func cleanText(s string) string {
@@ -102,8 +123,8 @@ func (s *Service) CreateJuego(ctx context.Context, input JuegoInput) (db.Juego, 
 		LogrosTotales: input.LogrosTotales,
 	})
 	if err != nil {
-		if strings.Contains(err.Error(), "duplicate key") || strings.Contains(err.Error(), "unique") {
-			return db.Juego{}, errors.New("ya existe un juego registrado con ese título")
+		if isUniqueViolation(err) {
+			return db.Juego{}, ErrTituloDuplicado
 		}
 		return db.Juego{}, err
 	}
@@ -135,6 +156,9 @@ func (s *Service) UpdateJuego(ctx context.Context, id int32, input JuegoInput) (
 		LogrosTotales: input.LogrosTotales,
 	})
 	if err != nil {
+		if isUniqueViolation(err) {
+			return db.Juego{}, ErrTituloDuplicado
+		}
 		return db.Juego{}, err
 	}
 
@@ -184,7 +208,7 @@ func (s *Service) CreateCopia(ctx context.Context, input CopiaInput) (db.Copia, 
 		LogrosObtenidos: input.LogrosObtenidos,
 	})
 	if err != nil {
-		if strings.Contains(err.Error(), "duplicate key") || strings.Contains(err.Error(), "unique") {
+		if isUniqueViolation(err) {
 			return db.Copia{}, ErrPlataformaDuplicada
 		}
 		return db.Copia{}, err
